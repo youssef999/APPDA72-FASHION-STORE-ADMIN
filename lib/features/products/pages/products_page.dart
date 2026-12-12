@@ -56,6 +56,12 @@ class ProductsPage extends StatelessWidget {
                     ),
                   ),
                   AppButton(
+                    label: controller.selectionMode ? 'إلغاء التحديد' : 'تحديد جماعي',
+                    icon: AppIcons.bulk,
+                    variant: AppButtonVariant.outlined,
+                    onPressed: controller.toggleSelectionMode,
+                  ),
+                  AppButton(
                     label: 'استيراد جماعي',
                     icon: AppIcons.upload,
                     variant: AppButtonVariant.outlined,
@@ -64,6 +70,41 @@ class ProductsPage extends StatelessWidget {
                   AppButton(label: 'منتج جديد', icon: AppIcons.add, onPressed: controller.openForm),
                 ],
               ),
+              if (controller.selectionMode) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    AppButton(
+                      label: 'تحديد الظاهر',
+                      variant: AppButtonVariant.outlined,
+                      onPressed: controller.selectAllFiltered,
+                    ),
+                    AppButton(label: 'إخفاء', variant: AppButtonVariant.outlined, onPressed: controller.bulkHide),
+                    AppButton(label: 'إظهار', variant: AppButtonVariant.outlined, onPressed: controller.bulkShow),
+                    AppButton(
+                      label: 'سعر −10%',
+                      variant: AppButtonVariant.outlined,
+                      onPressed: () => controller.bulkAdjustPricePercent(-10),
+                    ),
+                    AppButton(
+                      label: 'سعر +10%',
+                      variant: AppButtonVariant.outlined,
+                      onPressed: () => controller.bulkAdjustPricePercent(10),
+                    ),
+                    AppButton(
+                      label: 'مخزون +5',
+                      variant: AppButtonVariant.outlined,
+                      onPressed: () => controller.bulkAddStock(5),
+                    ),
+                    Text(
+                      '${controller.selectedIds.length} محدد',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: AppSpacing.lg),
               Expanded(child: _body(controller)),
             ],

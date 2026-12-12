@@ -57,8 +57,8 @@ class CouponFormDialog extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xs + 2),
                 SegmentedButton<String>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: CouponModel.percent, label: Text('نسبة %')),
+                  segments: [
+                    const ButtonSegment(value: CouponModel.percent, label: Text('نسبة %')),
                     ButtonSegment(value: CouponModel.fixed, label: Text('مبلغ ثابت ${Formatters.currency}')),
                   ],
                   selected: {controller.type},

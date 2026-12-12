@@ -1,8 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import '../../../core/constants/firestore_collections.dart';
+import '../../../core/routes/app_nav.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
@@ -21,14 +21,15 @@ class MerchantSetupChecklist extends StatefulWidget {
 }
 
 class _MerchantSetupChecklistState extends State<MerchantSetupChecklist> {
-  static const _dismissKey = 'merchant_setup_dismissed_v1';
+  static const _dismissKey = 'merchant_setup_dismissed_v2';
 
   bool _loading = true;
   bool _dismissed = false;
   bool _hasCategories = false;
   bool _hasProducts = false;
   bool _hasWhatsApp = false;
-  bool _hasBranding = false;
+  bool _hasBanner = false;
+  bool _hasPayments = false;
 
   @override
   void initState() {
@@ -44,16 +45,26 @@ class _MerchantSetupChecklistState extends State<MerchantSetupChecklist> {
       final products = await db.collection(FirestoreCollections.products).limit(1).get();
       final appSnap =
           await db.collection(FirestoreCollections.config).doc(FirestoreCollections.configApp).get();
-      final brandingSnap = await db.collection(FirestoreCollections.config).doc('branding').get();
+      final homeSnap =
+          await db.collection(FirestoreCollections.config).doc(FirestoreCollections.configHomepage).get();
+      final paySnap = await db.collection('store_settings').doc('payment_config').get();
       final app = appSnap.data() ?? {};
-      final branding = brandingSnap.data() ?? {};
+      final home = homeSnap.data() ?? {};
+      final pay = paySnap.data() ?? {};
+      final banners = home['banners'] is List ? home['banners'] as List : const [];
+      final hasActiveBanner = banners.whereType<Map>().any((b) {
+        final map = Map<String, dynamic>.from(b);
+        return map['active'] != false && '${map['imageUrl'] ?? ''}'.trim().isNotEmpty;
+      });
       if (!mounted) return;
       setState(() {
         _hasCategories = cats.docs.isNotEmpty;
         _hasProducts = products.docs.isNotEmpty;
         _hasWhatsApp = '${app['whatsappPhone'] ?? ''}'.trim().isNotEmpty;
-        _hasBranding = '${branding['logoUrl'] ?? ''}'.trim().isNotEmpty ||
-            '${branding['brandName'] ?? ''}'.trim().isNotEmpty;
+        _hasBanner = hasActiveBanner;
+        _hasPayments = pay['isMoyasarEnabled'] == true ||
+            pay['isTabbyEnabled'] == true ||
+            pay['isTamaraEnabled'] == true;
         _loading = false;
       });
     } catch (_) {
@@ -75,7 +86,8 @@ class _MerchantSetupChecklistState extends State<MerchantSetupChecklist> {
       _Step('أنشئ قسمًا', 'مثل عبايات أو فساتين', _hasCategories, AppRoutes.categories),
       _Step('أضف أول منتج', 'أو استخدم الاستيراد الجماعي من المنتجات', _hasProducts, AppRoutes.products),
       _Step('اضبط إعدادات المتجر', 'شحن · واتساب الطلبات', _hasWhatsApp, AppRoutes.storeSettings),
-      _Step('ارفع شعار الهوية', 'من الهوية البصرية', _hasBranding, AppRoutes.branding),
+      _Step('أضف بانر للهوم', 'واجهة المتجر — صورة عرض رئيسية', _hasBanner, AppRoutes.homepage),
+      _Step('فعّل بوابة دفع', 'ميسر أو تابي/تمارا من المدفوعات', _hasPayments, AppRoutes.payments),
     ];
     final pending = steps.where((s) => !s.done).toList();
     if (pending.isEmpty) return const SizedBox.shrink();
@@ -84,7 +96,7 @@ class _MerchantSetupChecklistState extends State<MerchantSetupChecklist> {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.lg),
       child: AppCard(
-        title: 'ابدأ متجرك في 4 خطوات',
+        title: 'ابدأ متجرك في ${steps.length} خطوات',
         trailing: AppButton(
           label: 'إخفاء',
           variant: AppButtonVariant.ghost,
@@ -104,7 +116,7 @@ class _MerchantSetupChecklistState extends State<MerchantSetupChecklist> {
                 trailing: step.done
                     ? null
                     : TextButton(
-                        onPressed: () => Get.offAllNamed(step.route),
+                        onPressed: () => AppNav.go(step.route),
                         child: const Text('ابدأ'),
                       ),
               ),

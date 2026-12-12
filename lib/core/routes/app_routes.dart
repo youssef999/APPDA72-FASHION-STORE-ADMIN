@@ -20,4 +20,7 @@ class AppRoutes {
   static const String storeSettings = '/store-settings';
   static const String seasonal = '/seasonal';
   static const String payments = '/payments';
+  static const String homepage = '/homepage';
+  static const String inventory = '/inventory';
+  static const String storefrontPreview = '/storefront-preview';
 }

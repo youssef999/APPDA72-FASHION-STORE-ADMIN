@@ -18,7 +18,7 @@ class UsersPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return AdminScaffold(
       route: AppRoutes.users,
-      title: 'المستخدمون',
+      title: 'العملاء',
       body: GetBuilder<UsersController>(
         builder: (controller) => Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -27,8 +27,21 @@ class UsersPage extends StatelessWidget {
             children: [
               PageToolbar(
                 title: 'عملاء المتجر',
-                subtitle: '${controller.users.length} مستخدم • ${controller.withDeviceToken} منهم يستقبلون الإشعارات',
-                actions: [AppSearchField(hint: 'الاسم أو البريد الإلكتروني', onChanged: controller.search)],
+                subtitle:
+                    '${controller.users.length} عميل • VIP ${controller.vipCount} • أعياد قريبة ${controller.upcomingBirthdayCount} • ${controller.withDeviceToken} يستقبلون إشعارات',
+                actions: [
+                  FilterChip(
+                    label: const Text('VIP فقط'),
+                    selected: controller.vipOnly,
+                    onSelected: controller.setVipOnly,
+                  ),
+                  FilterChip(
+                    label: Text('أعياد خلال ${UsersController.upcomingBirthdayDays} أيام'),
+                    selected: controller.upcomingBirthdaysOnly,
+                    onSelected: controller.setUpcomingBirthdaysOnly,
+                  ),
+                  AppSearchField(hint: 'اسم، بريد، هاتف أو تاج', onChanged: controller.search),
+                ],
               ),
               const SizedBox(height: AppSpacing.md),
               Expanded(
@@ -53,7 +66,7 @@ class UsersPage extends StatelessWidget {
       builder: (controller) {
         final users = controller.filtered;
         if (users.isEmpty) {
-          return const AppEmptyState(icon: AppIcons.users, title: 'لا يوجد مستخدمون', message: 'لا يوجد مستخدم مطابق للبحث');
+          return const AppEmptyState(icon: AppIcons.users, title: 'لا يوجد عملاء', message: 'لا يوجد عميل مطابق للبحث');
         }
         return UsersList(users: users);
       },

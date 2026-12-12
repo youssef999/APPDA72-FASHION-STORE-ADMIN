@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../core/routes/app_nav.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -60,7 +61,7 @@ class DashboardPage extends StatelessWidget {
               trailing: AppButton(
                 label: 'كل الطلبات',
                 variant: AppButtonVariant.ghost,
-                onPressed: () => Get.offAllNamed(AppRoutes.orders),
+                onPressed: () => AppNav.go(AppRoutes.orders),
               ),
               child: GetBuilder<OrdersController>(
                 builder: (controller) {
@@ -106,7 +107,7 @@ class _SalesSummary extends StatelessWidget {
                   label: 'التحليلات الكاملة',
                   icon: AppIcons.analytics,
                   variant: AppButtonVariant.ghost,
-                  onPressed: () => Get.offAllNamed(AppRoutes.analytics),
+                  onPressed: () => AppNav.go(AppRoutes.analytics),
                 ),
               ],
             ),

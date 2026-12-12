@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import '../../../core/constants/breakpoints.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../features/shell/controllers/shell_controller.dart';
+import 'route_enter_fade.dart';
 import 'sidebar.dart';
 import 'top_bar.dart';
 
@@ -49,7 +50,13 @@ class AdminScaffold extends StatelessWidget {
                         : Get.find<ShellController>().toggleSidebar,
                   ),
                 ),
-                Expanded(child: body),
+                Expanded(
+                  child: RouteEnterFade(
+                    key: ValueKey(route),
+                    route: route,
+                    child: body,
+                  ),
+                ),
               ],
             ),
           ),

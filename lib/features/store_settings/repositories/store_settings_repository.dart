@@ -29,6 +29,10 @@ class StoreSettingsRepository {
     required int vipOrdersRequired,
     required double deliveryFee,
     required String whatsappPhone,
+    required double defaultParcelWeightKg,
+    required String shipperName,
+    required String shipperPhone,
+    required String shipperCity,
   }) async {
     final batch = _db.batch();
     batch.set(
@@ -57,6 +61,10 @@ class StoreSettingsRepository {
         'del': deliveryFee,
         'currencyCode': 'SAR',
         'label': 'رسوم التوصيل',
+        'defaultParcelWeightKg': defaultParcelWeightKg,
+        'shipperName': shipperName.trim(),
+        'shipperPhone': shipperPhone.trim(),
+        'shipperCity': shipperCity.trim(),
         'updatedAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),

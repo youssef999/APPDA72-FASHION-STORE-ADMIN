@@ -31,9 +31,8 @@ class PaymentsPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 PageToolbar(
-                  title: 'بوابات الدفع',
-                  subtitle:
-                      'ميسر للتطبيق مباشرة بمفتاح Publishable — Tap عبر goSell + Cloud Functions. الأسرار في private_settings فقط.',
+                  title: 'تفعيل الدفع',
+                  subtitle: 'للتجار: فعّل البوابة وتأكد من الشارة «جاهز». التفاصيل التقنية تحت «للمطور».',
                   actions: [
                     AppButton(
                       label: 'حفظ',
@@ -44,21 +43,52 @@ class PaymentsPage extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 AppCard(
-                  title: 'الوضع المشترك',
-                  child: SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('وضع التجربة (Sandbox / Test)', style: AppTextStyles.body1.copyWith(color: c.textPrimary)),
-                    subtitle: Text(
-                      'عند الإيقاف تُستخدم مفاتيح Live لكلا البوابتين',
-                      style: AppTextStyles.caption.copyWith(color: c.textSecondary),
-                    ),
-                    value: ctrl.config.isSandboxMode,
-                    onChanged: (v) => ctrl.patchConfig(ctrl.config.copyWith(isSandboxMode: v)),
+                  title: 'حالة البوابات',
+                  child: Wrap(
+                    spacing: AppSpacing.md,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      _StatusPill(label: 'ميسر', status: ctrl.gatewayBadge('moyasar')),
+                      _StatusPill(label: 'تابي', status: ctrl.gatewayBadge('tabby')),
+                      _StatusPill(label: 'تمارا', status: ctrl.gatewayBadge('tamara')),
+                      _StatusPill(
+                        label: ctrl.config.isSandboxMode ? 'وضع التجربة' : 'وضع Live',
+                        status: ctrl.config.isSandboxMode ? 'Sandbox' : 'Live',
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 AppCard(
-                  title: 'ميسر (Moyasar) — مُفضّل للتجربة',
+                  title: 'الوضع المشترك',
+                  child: Column(
+                    children: [
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('وضع التجربة (Sandbox / Test)', style: AppTextStyles.body1.copyWith(color: c.textPrimary)),
+                        subtitle: Text(
+                          'اتركه مفعّلاً أثناء التجربة — عطّله فقط بعد نجاح الاختبارات',
+                          style: AppTextStyles.caption.copyWith(color: c.textSecondary),
+                        ),
+                        value: ctrl.config.isSandboxMode,
+                        onChanged: (v) => ctrl.patchConfig(ctrl.config.copyWith(isSandboxMode: v)),
+                      ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('إظهار إعدادات المطوّر', style: AppTextStyles.body1.copyWith(color: c.textPrimary)),
+                        subtitle: Text(
+                          'مفاتيح سرية وTap وWebhook — عادة للمطوّر فقط',
+                          style: AppTextStyles.caption.copyWith(color: c.textSecondary),
+                        ),
+                        value: ctrl.showAdvanced,
+                        onChanged: ctrl.toggleAdvanced,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                AppCard(
+                  title: 'ميسر (Moyasar) — مُفضّل',
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -90,29 +120,155 @@ class PaymentsPage extends StatelessWidget {
                         onChanged: (v) =>
                             ctrl.patchConfig(ctrl.config.copyWith(moyasarApplePayMerchantId: v)),
                       ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        'Secret Keys (تحقق من الدفع عبر Cloud Function فقط)',
-                        style: AppTextStyles.h6.copyWith(color: c.textPrimary),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      _field(
-                        label: 'Moyasar Secret Key Test (sk_test_...)',
-                        value: ctrl.secrets.moyasarSecretKeyTest,
-                        obscure: true,
-                        onChanged: (v) =>
-                            ctrl.patchSecrets(ctrl.secrets.copyWith(moyasarSecretKeyTest: v)),
-                      ),
-                      _field(
-                        label: 'Moyasar Secret Key Live (sk_live_...)',
-                        value: ctrl.secrets.moyasarSecretKeyLive,
-                        obscure: true,
-                        onChanged: (v) =>
-                            ctrl.patchSecrets(ctrl.secrets.copyWith(moyasarSecretKeyLive: v)),
-                      ),
+                      if (ctrl.showAdvanced) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          'Secret Keys (تحقق عبر Cloud Function فقط)',
+                          style: AppTextStyles.h6.copyWith(color: c.textPrimary),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'مطلوب: sk_test_ / sk_live_ من لوحة ميسر. بدونها الدفع يفشل عند التحقق.',
+                          style: AppTextStyles.caption.copyWith(color: c.warning),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        _field(
+                          label: 'Moyasar Secret Key Test (sk_test_...)',
+                          value: ctrl.secrets.moyasarSecretKeyTest,
+                          obscure: true,
+                          onChanged: (v) =>
+                              ctrl.patchSecrets(ctrl.secrets.copyWith(moyasarSecretKeyTest: v)),
+                        ),
+                        _field(
+                          label: 'Moyasar Secret Key Live (sk_live_...)',
+                          value: ctrl.secrets.moyasarSecretKeyLive,
+                          obscure: true,
+                          onChanged: (v) =>
+                              ctrl.patchSecrets(ctrl.secrets.copyWith(moyasarSecretKeyLive: v)),
+                        ),
+                      ],
                     ],
                   ),
                 ),
+                const SizedBox(height: AppSpacing.lg),
+                AppCard(
+                  title: 'تابي (Tabby) — ادفع على 4',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'تفعيل تابي في التطبيق',
+                          style: AppTextStyles.body1.copyWith(color: c.textPrimary),
+                        ),
+                        subtitle: Text(
+                          'الجلسة والتحقق عبر Cloud Functions — Secret لا يدخل التطبيق',
+                          style: AppTextStyles.caption.copyWith(color: c.textSecondary),
+                        ),
+                        value: ctrl.config.isTabbyEnabled,
+                        onChanged: (v) =>
+                            ctrl.patchConfig(ctrl.config.copyWith(isTabbyEnabled: v)),
+                      ),
+                      _field(
+                        label: 'Tabby Merchant Code (من لوحة تابي / Integration)',
+                        value: ctrl.config.tabbyMerchantCode,
+                        onChanged: (v) =>
+                            ctrl.patchConfig(ctrl.config.copyWith(tabbyMerchantCode: v)),
+                      ),
+                      _field(
+                        label: 'Tabby Public Key (اختياري — ودجت المنتج)',
+                        value: ctrl.config.tabbyPublicKey,
+                        onChanged: (v) =>
+                            ctrl.patchConfig(ctrl.config.copyWith(tabbyPublicKey: v)),
+                      ),
+                      if (ctrl.showAdvanced) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text('أسرار تابي', style: AppTextStyles.h6.copyWith(color: c.textPrimary)),
+                        const SizedBox(height: AppSpacing.sm),
+                        _field(
+                          label: 'Tabby Secret Key Test',
+                          value: ctrl.secrets.tabbySecretKeyTest,
+                          obscure: true,
+                          onChanged: (v) =>
+                              ctrl.patchSecrets(ctrl.secrets.copyWith(tabbySecretKeyTest: v)),
+                        ),
+                        _field(
+                          label: 'Tabby Secret Key Live',
+                          value: ctrl.secrets.tabbySecretKeyLive,
+                          obscure: true,
+                          onChanged: (v) =>
+                              ctrl.patchSecrets(ctrl.secrets.copyWith(tabbySecretKeyLive: v)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                AppCard(
+                  title: 'تمارا (Tamara) — ادفع لاحقًا',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'تفعيل تمارا في التطبيق',
+                          style: AppTextStyles.body1.copyWith(color: c.textPrimary),
+                        ),
+                        subtitle: Text(
+                          'API Token في الأسرار فقط — Public Key للودجت اختياري',
+                          style: AppTextStyles.caption.copyWith(color: c.textSecondary),
+                        ),
+                        value: ctrl.config.isTamaraEnabled,
+                        onChanged: (v) =>
+                            ctrl.patchConfig(ctrl.config.copyWith(isTamaraEnabled: v)),
+                      ),
+                      _field(
+                        label: 'Tamara Public Key (اختياري — ودجت)',
+                        value: ctrl.config.tamaraPublicKey,
+                        onChanged: (v) =>
+                            ctrl.patchConfig(ctrl.config.copyWith(tamaraPublicKey: v)),
+                      ),
+                      if (ctrl.showAdvanced) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text('أسرار تمارا', style: AppTextStyles.h6.copyWith(color: c.textPrimary)),
+                        const SizedBox(height: AppSpacing.sm),
+                        _field(
+                          label: 'Tamara API Token Test',
+                          value: ctrl.secrets.tamaraApiTokenTest,
+                          obscure: true,
+                          onChanged: (v) =>
+                              ctrl.patchSecrets(ctrl.secrets.copyWith(tamaraApiTokenTest: v)),
+                        ),
+                        _field(
+                          label: 'Tamara API Token Live',
+                          value: ctrl.secrets.tamaraApiTokenLive,
+                          obscure: true,
+                          onChanged: (v) =>
+                              ctrl.patchSecrets(ctrl.secrets.copyWith(tamaraApiTokenLive: v)),
+                        ),
+                        _field(
+                          label: 'Tamara Notification Token Test (webhooks)',
+                          value: ctrl.secrets.tamaraNotificationTokenTest,
+                          obscure: true,
+                          onChanged: (v) => ctrl.patchSecrets(
+                            ctrl.secrets.copyWith(tamaraNotificationTokenTest: v),
+                          ),
+                        ),
+                        _field(
+                          label: 'Tamara Notification Token Live (webhooks)',
+                          value: ctrl.secrets.tamaraNotificationTokenLive,
+                          obscure: true,
+                          onChanged: (v) => ctrl.patchSecrets(
+                            ctrl.secrets.copyWith(tamaraNotificationTokenLive: v),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (ctrl.showAdvanced) ...[
                 const SizedBox(height: AppSpacing.lg),
                 AppCard(
                   title: 'العملة والإعدادات العامة',
@@ -161,7 +317,7 @@ class PaymentsPage extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 AppCard(
-                  title: 'Tap Payments',
+                  title: 'Tap Payments (متقدم)',
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -267,6 +423,7 @@ class PaymentsPage extends StatelessWidget {
                     ],
                   ),
                 ),
+                ],
               ],
             ),
           );
@@ -291,6 +448,36 @@ class PaymentsPage extends StatelessWidget {
           labelText: label,
           border: const OutlineInputBorder(),
         ),
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  final String label;
+  final String status;
+
+  const _StatusPill({required this.label, required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final ready = status == 'جاهز';
+    final stopped = status == 'متوقف';
+    final color = ready ? c.success : (stopped ? c.textSecondary : c.warning);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppTextStyles.caption.copyWith(color: c.textSecondary)),
+          Text(status, style: AppTextStyles.h6.copyWith(color: color)),
+        ],
       ),
     );
   }

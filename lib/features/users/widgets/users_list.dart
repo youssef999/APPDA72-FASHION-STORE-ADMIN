@@ -45,6 +45,7 @@ class _HeaderRow extends StatelessWidget {
         children: [
           Expanded(flex: 4, child: Text('المستخدم', style: style)),
           Expanded(flex: 2, child: Text('طريقة الدخول', style: style)),
+          Expanded(flex: 2, child: Text('الميلاد', style: style)),
           Expanded(flex: 2, child: Text('الطلبات', style: style)),
           Expanded(flex: 2, child: Text('المشتريات', style: style)),
           Expanded(flex: 3, child: Text('آخر دخول', style: style)),
@@ -71,6 +72,7 @@ class _UserRow extends StatelessWidget {
         children: [
           Expanded(flex: 4, child: _UserIdentity(user: user)),
           Expanded(flex: 2, child: _ProviderLabel(user: user)),
+          Expanded(flex: 2, child: _BirthdayLabel(user: user)),
           Expanded(
             flex: 2,
             child: Text('${controller.ordersOf(user)}', style: AppTextStyles.h6.copyWith(color: c.textPrimary)),
@@ -83,6 +85,8 @@ class _UserRow extends StatelessWidget {
             flex: 3,
             child: Text(Formatters.dateTime(user.lastLoginAt), style: AppTextStyles.body2.copyWith(color: c.textSecondary)),
           ),
+          AppIconButton(icon: AppIcons.edit, tooltip: 'ملف CRM', onPressed: () => _openCrm(context, user)),
+          AppIconButton(icon: AppIcons.whatsapp, tooltip: 'واتساب', onPressed: () => controller.openWhatsApp(user)),
           AppIconButton(icon: AppIcons.send, tooltip: 'إرسال إشعار', onPressed: () => controller.notify(user)),
         ],
       ),
@@ -112,6 +116,8 @@ class _UserCard extends StatelessWidget {
           Row(
             children: [
               Expanded(child: _UserIdentity(user: user)),
+              AppIconButton(icon: AppIcons.edit, tooltip: 'ملف CRM', onPressed: () => _openCrm(context, user)),
+              AppIconButton(icon: AppIcons.whatsapp, tooltip: 'واتساب', onPressed: () => controller.openWhatsApp(user)),
               AppIconButton(icon: AppIcons.send, tooltip: 'إرسال إشعار', onPressed: () => controller.notify(user)),
             ],
           ),
@@ -119,15 +125,61 @@ class _UserCard extends StatelessWidget {
           Row(
             children: [
               _ProviderLabel(user: user),
+              const SizedBox(width: AppSpacing.sm),
+              _BirthdayLabel(user: user),
               const Spacer(),
               Text('${controller.ordersOf(user)} طلب • ', style: AppTextStyles.caption.copyWith(color: c.textSecondary)),
               Text(Formatters.money(controller.spentBy(user)), style: AppTextStyles.h6.copyWith(color: c.secondary)),
             ],
           ),
+          if (user.adminNotes.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(user.adminNotes, style: AppTextStyles.caption.copyWith(color: c.textSecondary), maxLines: 2),
+          ],
         ],
       ),
     );
   }
+}
+
+Future<void> _openCrm(BuildContext context, UserModel user) async {
+  final controller = Get.find<UsersController>();
+  final notes = TextEditingController(text: user.adminNotes);
+  final tags = TextEditingController(text: user.tags.join(', '));
+  final phone = TextEditingController(text: user.phone);
+  final ok = await Get.dialog<bool>(
+    AlertDialog(
+      title: Text('ملف ${user.displayName}'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('تاريخ الميلاد: ${user.birthDateLabel}', style: AppTextStyles.body2),
+            ),
+            const SizedBox(height: 12),
+            TextField(controller: phone, decoration: const InputDecoration(labelText: 'الجوال / واتساب')),
+            const SizedBox(height: 12),
+            TextField(controller: tags, decoration: const InputDecoration(labelText: 'تاجات (مفصولة بفاصلة)')),
+            const SizedBox(height: 12),
+            TextField(controller: notes, decoration: const InputDecoration(labelText: 'ملاحظات داخلية'), maxLines: 4),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Get.back(result: false), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Get.back(result: true), child: const Text('حفظ')),
+      ],
+    ),
+  );
+  if (ok == true) {
+    await controller.saveCrm(user, notes: notes.text, tagsCsv: tags.text, phone: phone.text);
+  }
+  notes.dispose();
+  tags.dispose();
+  phone.dispose();
 }
 
 class _UserIdentity extends StatelessWidget {
@@ -163,6 +215,11 @@ class _UserIdentity extends StatelessWidget {
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.h6.copyWith(color: c.textPrimary)),
                   ),
                   const SizedBox(width: AppSpacing.xs),
+                  if (Get.find<UsersController>().isVip(user))
+                    Padding(
+                      padding: const EdgeInsets.only(left: AppSpacing.xs),
+                      child: Icon(AppIcons.vip, size: AppIconSize.sm, color: c.secondary),
+                    ),
                   Tooltip(
                     message: user.hasDeviceToken ? 'الإشعارات مفعّلة على جهازه' : 'لم يسجّل جهاز لاستقبال الإشعارات',
                     child: Icon(
@@ -199,6 +256,31 @@ class _ProviderLabel extends StatelessWidget {
     return Text(
       platform.isEmpty ? user.providerLabel : '${user.providerLabel} • $platform',
       style: AppTextStyles.body2.copyWith(color: c.textSecondary),
+    );
+  }
+}
+
+class _BirthdayLabel extends StatelessWidget {
+  final UserModel user;
+
+  const _BirthdayLabel({required this.user});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final days = user.daysUntilBirthday();
+    final highlight = days != null && days <= UsersController.upcomingBirthdayDays;
+    final suffix = days == null
+        ? ''
+        : days == 0
+            ? ' • اليوم'
+            : ' • بعد $daysي';
+    return Text(
+      '${user.birthDateLabel}$suffix',
+      style: AppTextStyles.body2.copyWith(
+        color: highlight ? c.secondary : c.textSecondary,
+        fontWeight: highlight ? FontWeight.w700 : FontWeight.w400,
+      ),
     );
   }
 }

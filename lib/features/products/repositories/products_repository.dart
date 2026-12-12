@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/constants/firestore_collections.dart';
+import '../../../core/utils/formatters.dart';
 import '../models/product_model.dart';
 
 class ProductsRepository {
@@ -133,5 +134,50 @@ class ProductsRepository {
     }
     await flush();
     return (updated: updated, withSales: totals.length);
+  }
+
+  Future<void> bulkSetVisibleFrom(List<String> docIds, DateTime when) async {
+    if (docIds.isEmpty) return;
+    final batch = FirebaseFirestore.instance.batch();
+    for (final id in docIds) {
+      batch.set(_products.doc(id), {'visibleFrom': Timestamp.fromDate(when)}, SetOptions(merge: true));
+    }
+    await batch.commit();
+  }
+
+  Future<void> bulkClearVisibleFrom(List<String> docIds) async {
+    if (docIds.isEmpty) return;
+    final batch = FirebaseFirestore.instance.batch();
+    for (final id in docIds) {
+      batch.set(_products.doc(id), {'visibleFrom': FieldValue.delete()}, SetOptions(merge: true));
+    }
+    await batch.commit();
+  }
+
+  Future<void> bulkAdjustPricePercent(List<String> docIds, num percent) async {
+    if (docIds.isEmpty) return;
+    final snaps = await Future.wait(docIds.map(_products.doc).map((r) => r.get()));
+    final batch = FirebaseFirestore.instance.batch();
+    for (final snap in snaps) {
+      if (!snap.exists) continue;
+      final data = snap.data() ?? {};
+      final price = Formatters.toNum(data['price']);
+      final next = (price * (1 + percent / 100) * 100).round() / 100;
+      batch.set(snap.reference, {'price': next}, SetOptions(merge: true));
+    }
+    await batch.commit();
+  }
+
+  Future<void> bulkAddQuant(List<String> docIds, num amount) async {
+    if (docIds.isEmpty) return;
+    final snaps = await Future.wait(docIds.map(_products.doc).map((r) => r.get()));
+    final batch = FirebaseFirestore.instance.batch();
+    for (final snap in snaps) {
+      if (!snap.exists) continue;
+      final data = snap.data() ?? {};
+      final quant = Formatters.toNum(data['quant']) + amount;
+      batch.set(snap.reference, {'quant': quant < 0 ? 0 : quant}, SetOptions(merge: true));
+    }
+    await batch.commit();
   }
 }

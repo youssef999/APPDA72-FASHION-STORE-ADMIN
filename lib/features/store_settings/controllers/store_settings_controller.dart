@@ -11,6 +11,10 @@ class StoreSettingsController extends GetxController {
   final vipOrdersCtrl = TextEditingController();
   final deliveryFeeCtrl = TextEditingController();
   final whatsappCtrl = TextEditingController();
+  final defaultWeightCtrl = TextEditingController();
+  final shipperNameCtrl = TextEditingController();
+  final shipperPhoneCtrl = TextEditingController();
+  final shipperCityCtrl = TextEditingController();
 
   bool isLoading = true;
   bool isSaving = false;
@@ -29,6 +33,10 @@ class StoreSettingsController extends GetxController {
     vipOrdersCtrl.dispose();
     deliveryFeeCtrl.dispose();
     whatsappCtrl.dispose();
+    defaultWeightCtrl.dispose();
+    shipperNameCtrl.dispose();
+    shipperPhoneCtrl.dispose();
+    shipperCityCtrl.dispose();
     super.onClose();
   }
 
@@ -43,6 +51,10 @@ class StoreSettingsController extends GetxController {
       vipOrdersCtrl.text = _numText(snap.commerce['vipOrdersRequired'], 2, asInt: true);
       deliveryFeeCtrl.text = _numText(snap.delivery['del'], 25);
       whatsappCtrl.text = '${snap.app['whatsappPhone'] ?? ''}'.trim();
+      defaultWeightCtrl.text = _numText(snap.delivery['defaultParcelWeightKg'], 1);
+      shipperNameCtrl.text = '${snap.delivery['shipperName'] ?? ''}'.trim();
+      shipperPhoneCtrl.text = '${snap.delivery['shipperPhone'] ?? ''}'.trim();
+      shipperCityCtrl.text = '${snap.delivery['shipperCity'] ?? ''}'.trim();
     } catch (e) {
       error = '$e';
     } finally {
@@ -57,6 +69,7 @@ class StoreSettingsController extends GetxController {
     final vipGift = double.tryParse(vipGiftCtrl.text.trim());
     final vipOrders = int.tryParse(vipOrdersCtrl.text.trim());
     final delivery = double.tryParse(deliveryFeeCtrl.text.trim());
+    final weight = double.tryParse(defaultWeightCtrl.text.trim());
     final phone = whatsappCtrl.text.trim().replaceAll(RegExp(r'[\s\-()]'), '');
 
     if (freeMin == null || freeMin < 0 || vipGift == null || vipGift < 0 || delivery == null || delivery < 0) {
@@ -65,6 +78,10 @@ class StoreSettingsController extends GetxController {
     }
     if (vipOrders == null || vipOrders < 1) {
       AppSnackbar.show('عدد طلبات VIP يجب أن يكون 1 أو أكثر', type: AppSnackbarType.error);
+      return;
+    }
+    if (weight == null || weight <= 0) {
+      AppSnackbar.show('وزن الطرد الافتراضي يجب أن يكون أكبر من صفر', type: AppSnackbarType.error);
       return;
     }
     if (phone.isNotEmpty && !RegExp(r'^\+?\d{8,15}$').hasMatch(phone)) {
@@ -81,6 +98,10 @@ class StoreSettingsController extends GetxController {
         vipOrdersRequired: vipOrders,
         deliveryFee: delivery,
         whatsappPhone: phone,
+        defaultParcelWeightKg: weight,
+        shipperName: shipperNameCtrl.text,
+        shipperPhone: shipperPhoneCtrl.text.trim().replaceAll(RegExp(r'[\s\-()]'), ''),
+        shipperCity: shipperCityCtrl.text,
       );
       AppSnackbar.show('تم حفظ إعدادات المتجر — تظهر في التطبيق فورًا');
     } catch (e) {

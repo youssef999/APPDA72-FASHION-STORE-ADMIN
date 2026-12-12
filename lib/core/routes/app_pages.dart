@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import '../theme/app_motion.dart';
 import '../../features/analytics/bindings/analytics_binding.dart';
 import '../../features/analytics/pages/analytics_page.dart';
 import '../../features/auth/pages/login_page.dart';
@@ -20,6 +21,11 @@ import '../../features/payments/bindings/payments_binding.dart';
 import '../../features/payments/pages/payments_page.dart';
 import '../../features/feedback/bindings/feedback_binding.dart';
 import '../../features/feedback/pages/feedback_page.dart';
+import '../../features/homepage/bindings/homepage_binding.dart';
+import '../../features/homepage/pages/homepage_page.dart';
+import '../../features/inventory/bindings/inventory_binding.dart';
+import '../../features/inventory/pages/inventory_page.dart';
+import '../../features/storefront_preview/pages/storefront_preview_page.dart';
 import '../../features/product_order/bindings/product_order_binding.dart';
 import '../../features/product_order/pages/product_order_page.dart';
 import '../../features/notifications/bindings/notifications_binding.dart';
@@ -43,96 +49,132 @@ class AppPages {
 
   static final List<GetMiddleware> _admin = [AuthMiddleware()];
 
+  static GetPage _page({
+    required String name,
+    required GetPageBuilder page,
+    Bindings? binding,
+    List<GetMiddleware>? middlewares,
+  }) {
+    return GetPage(
+      name: name,
+      page: page,
+      binding: binding,
+      middlewares: middlewares,
+      transition: AppMotion.pageTransition,
+      transitionDuration: AppMotion.page,
+      curve: AppMotion.curve,
+      preventDuplicates: true,
+    );
+  }
+
   static final List<GetPage> pages = [
-    GetPage(name: AppRoutes.login, page: () => const LoginPage(), middlewares: [GuestMiddleware()]),
-    GetPage(
+    _page(name: AppRoutes.login, page: () => const LoginPage(), middlewares: [GuestMiddleware()]),
+    _page(
       name: AppRoutes.dashboard,
       page: () => const DashboardPage(),
       binding: DashboardBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.analytics,
       page: () => const AnalyticsPage(),
       binding: AnalyticsBinding(),
       middlewares: _admin,
     ),
-    GetPage(name: AppRoutes.orders, page: () => const OrdersPage(), middlewares: _admin),
-    GetPage(
+    _page(name: AppRoutes.orders, page: () => const OrdersPage(), middlewares: _admin),
+    _page(
       name: AppRoutes.products,
       page: () => const ProductsPage(),
       binding: ProductsBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.productForm,
       page: () => const ProductFormPage(),
       binding: ProductFormBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.productImport,
       page: () => const ProductImportPage(),
       binding: ProductImportBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.categories,
       page: () => const CategoriesPage(),
       binding: CategoriesBinding(),
       middlewares: _admin,
     ),
-    GetPage(name: AppRoutes.coupons, page: () => const CouponsPage(), binding: CouponsBinding(), middlewares: _admin),
-    GetPage(
+    _page(name: AppRoutes.coupons, page: () => const CouponsPage(), binding: CouponsBinding(), middlewares: _admin),
+    _page(
       name: AppRoutes.drops,
       page: () => const DropsPage(),
       binding: DropsBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.bestSellers,
       page: () => const BestSellersPage(),
       binding: BestSellersBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.productOrder,
       page: () => const ProductOrderPage(),
       binding: ProductOrderBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.feedback,
       page: () => const FeedbackPage(),
       binding: FeedbackBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.branding,
       page: () => const BrandingPage(),
       binding: BrandingBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.storeSettings,
       page: () => const StoreSettingsPage(),
       binding: StoreSettingsBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.seasonal,
       page: () => const SeasonalPage(),
       binding: SeasonalBinding(),
       middlewares: _admin,
     ),
-    GetPage(
+    _page(
       name: AppRoutes.payments,
       page: () => const PaymentsPage(),
       binding: PaymentsBinding(),
       middlewares: _admin,
     ),
-    GetPage(name: AppRoutes.users, page: () => const UsersPage(), binding: UsersBinding(), middlewares: _admin),
-    GetPage(
+    _page(
+      name: AppRoutes.homepage,
+      page: () => const HomepagePage(),
+      binding: HomepageBinding(),
+      middlewares: _admin,
+    ),
+    _page(
+      name: AppRoutes.inventory,
+      page: () => const InventoryPage(),
+      binding: InventoryBinding(),
+      middlewares: _admin,
+    ),
+    _page(
+      name: AppRoutes.storefrontPreview,
+      page: () => const StorefrontPreviewPage(),
+      binding: StorefrontPreviewBinding(),
+      middlewares: _admin,
+    ),
+    _page(name: AppRoutes.users, page: () => const UsersPage(), binding: UsersBinding(), middlewares: _admin),
+    _page(
       name: AppRoutes.notifications,
       page: () => const NotificationsPage(),
       binding: NotificationsBinding(),

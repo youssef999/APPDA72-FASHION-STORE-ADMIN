@@ -10,6 +10,7 @@ import '../../../core/utils/web_link_actions.dart';
 import '../../../shared/widgets/app_network_image.dart';
 import '../../../shared/widgets/buttons/app_button.dart';
 import '../../../shared/widgets/feedback/app_feedback.dart';
+import '../../../shared/widgets/inputs/app_text_field.dart';
 import '../controllers/orders_controller.dart';
 import '../models/order_model.dart';
 import 'order_status_menu.dart';
@@ -53,12 +54,68 @@ class OrderDetailsDialog extends StatelessWidget {
                     ],
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
+                  child: Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      AppButton(
+                        label: 'طباعة فاتورة',
+                        icon: AppIcons.print,
+                        variant: AppButtonVariant.outlined,
+                        onPressed: () => controller.printInvoice(order),
+                      ),
+                      if (order.needsCodConfirm)
+                        AppButton(
+                          label: 'تأكيد COD',
+                          icon: AppIcons.cod,
+                          isLoading: controller.updating.contains(order.docId),
+                          onPressed: () => controller.confirmCod(order),
+                        ),
+                      if (order.status != OrderStatus.refused)
+                        AppButton(
+                          label: 'مرتجع',
+                          icon: AppIcons.returnOrder,
+                          variant: AppButtonVariant.danger,
+                          onPressed: () async {
+                            final reasonCtrl = TextEditingController();
+                            final ok = await Get.dialog<bool>(
+                              AlertDialog(
+                                title: const Text('تسجيل مرتجع'),
+                                content: TextField(
+                                  controller: reasonCtrl,
+                                  decoration: const InputDecoration(labelText: 'سبب الإرجاع'),
+                                  maxLines: 3,
+                                ),
+                                actions: [
+                                  TextButton(onPressed: () => Get.back(result: false), child: const Text('إلغاء')),
+                                  TextButton(onPressed: () => Get.back(result: true), child: const Text('تأكيد')),
+                                ],
+                              ),
+                            );
+                            if (ok == true && reasonCtrl.text.trim().isNotEmpty) {
+                              await controller.markReturn(order, reasonCtrl.text.trim());
+                              if (context.mounted) Navigator.of(context).pop();
+                            }
+                            reasonCtrl.dispose();
+                          },
+                        ),
+                    ],
+                  ),
+                ),
                 Divider(height: 1, color: c.divider),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
                     padding: const EdgeInsets.all(AppSpacing.lg),
                     children: [
+                      if (order.returnReason.isNotEmpty) ...[
+                        _Section(title: 'سبب المرتجع', children: [
+                          _InfoLine(icon: AppIcons.returnOrder, text: order.returnReason),
+                        ]),
+                        const SizedBox(height: AppSpacing.lg),
+                      ],
                       _Section(title: 'العميل', children: [
                         _InfoLine(icon: AppIcons.users, text: order.customerName),
                         _InfoLine(icon: AppIcons.phone, text: order.phone),
@@ -88,6 +145,8 @@ class OrderDetailsDialog extends StatelessWidget {
                           _InfoLine(icon: AppIcons.edit, text: order.orderNote),
                         ]),
                       ],
+                      const SizedBox(height: AppSpacing.lg),
+                      _ShippingTrackingSection(order: order),
                       const SizedBox(height: AppSpacing.lg),
                       _Section(
                         title: 'المنتجات (${order.itemCount})',
@@ -128,6 +187,96 @@ class _Section extends StatelessWidget {
           ...children,
         ],
       );
+}
+
+class _ShippingTrackingSection extends StatefulWidget {
+  final OrderModel order;
+
+  const _ShippingTrackingSection({required this.order});
+
+  @override
+  State<_ShippingTrackingSection> createState() => _ShippingTrackingSectionState();
+}
+
+class _ShippingTrackingSectionState extends State<_ShippingTrackingSection> {
+  late final TextEditingController _carrierCtrl;
+  late final TextEditingController _trackingCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _carrierCtrl = TextEditingController(text: widget.order.shippingCarrier);
+    _trackingCtrl = TextEditingController(text: widget.order.trackingNumber);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ShippingTrackingSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order.docId != widget.order.docId ||
+        oldWidget.order.shippingCarrier != widget.order.shippingCarrier ||
+        oldWidget.order.trackingNumber != widget.order.trackingNumber) {
+      _carrierCtrl.text = widget.order.shippingCarrier;
+      _trackingCtrl.text = widget.order.trackingNumber;
+    }
+  }
+
+  @override
+  void dispose() {
+    _carrierCtrl.dispose();
+    _trackingCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final ctrl = Get.find<OrdersController>();
+    final order = widget.order;
+    return _Section(
+      title: 'الشحن والتتبع',
+      children: [
+        _InfoLine(
+          icon: AppIcons.location,
+          text: 'حالة الشحن: ${ShippingStatus.label(order.shippingStatus)}'
+              '${order.shippingExportedAt != null ? ' · صُدّر ${Formatters.dateTime(order.shippingExportedAt)}' : ''}',
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        AppTextField(
+          label: 'شركة الشحن (اختياري)',
+          controller: _carrierCtrl,
+          hint: 'SMSA / Aramex / Aymakan / …',
+          icon: AppIcons.orders,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        AppTextField(
+          label: 'رقم التتبع',
+          controller: _trackingCtrl,
+          hint: 'الصقه بعد استلامه من شركة الشحن',
+          icon: AppIcons.link,
+          textDirection: TextDirection.ltr,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: AppButton(
+            label: 'حفظ التتبع',
+            icon: Icons.check_rounded,
+            isLoading: ctrl.updating.contains(order.docId),
+            onPressed: () => ctrl.saveShippingTracking(
+              docId: order.docId,
+              carrier: _carrierCtrl.text,
+              tracking: _trackingCtrl.text,
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'بعد حفظ رقم التتبع يظهر للعميل في تفاصيل الطلب بالتطبيق.',
+          style: AppTextStyles.caption.copyWith(color: c.textSecondary),
+        ),
+      ],
+    );
+  }
 }
 
 class _LocationActions extends StatelessWidget {

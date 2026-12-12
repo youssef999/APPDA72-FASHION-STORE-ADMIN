@@ -20,6 +20,23 @@ class OrderStatus {
       };
 }
 
+/// Fulfillment / courier handoff (separate from operational [OrderStatus]).
+class ShippingStatus {
+  ShippingStatus._();
+
+  static const String pending = 'pending';
+  static const String exported = 'exported';
+  static const String shipped = 'shipped';
+  static const String delivered = 'delivered';
+
+  static String label(String status) => switch (status) {
+        exported => 'تم التصدير',
+        shipped => 'تم الشحن',
+        delivered => 'تم التسليم',
+        _ => 'بانتظار الشحن',
+      };
+}
+
 class OrderItemModel {
   final String productId;
   final String name;
@@ -90,6 +107,12 @@ class OrderModel {
   final double? lng;
   final DateTime? createdAt;
   final List<OrderItemModel> items;
+  final String shippingCarrier;
+  final String trackingNumber;
+  final String shippingStatus;
+  final DateTime? shippingExportedAt;
+  final bool codConfirmed;
+  final String returnReason;
 
   const OrderModel({
     required this.docId,
@@ -119,6 +142,12 @@ class OrderModel {
     this.lng,
     required this.createdAt,
     required this.items,
+    this.shippingCarrier = '',
+    this.trackingNumber = '',
+    this.shippingStatus = ShippingStatus.pending,
+    this.shippingExportedAt,
+    this.codConfirmed = false,
+    this.returnReason = '',
   });
 
   factory OrderModel.fromMap(String docId, Map<String, dynamic> map) {
@@ -155,10 +184,46 @@ class OrderModel {
       lng: _toCoord(map['lng']),
       createdAt: Formatters.toDate(map['createdAt']) ?? _parseLegacyDate(map['date'], map['time']),
       items: rawItems.whereType<Map>().map((e) => OrderItemModel.fromMap(Map<String, dynamic>.from(e))).toList(),
+      shippingCarrier: '${map['shippingCarrier'] ?? ''}'.trim(),
+      trackingNumber: '${map['trackingNumber'] ?? ''}'.trim(),
+      shippingStatus: '${map['shippingStatus'] ?? ShippingStatus.pending}'.trim().isEmpty
+          ? ShippingStatus.pending
+          : '${map['shippingStatus']}'.trim(),
+      shippingExportedAt: Formatters.toDate(map['shippingExportedAt']),
+      codConfirmed: map['codConfirmed'] == true,
+      returnReason: '${map['returnReason'] ?? ''}'.trim(),
     );
   }
 
+  bool get needsCodConfirm => isCod && !codConfirmed && status == OrderStatus.waiting;
+
   num get itemCount => items.fold<num>(0, (sum, item) => sum + item.quantity);
+
+  bool get isCod {
+    final key = paymentMethod.isNotEmpty ? paymentMethod : paymentGateway;
+    return key == 'cod' || key == 'cash';
+  }
+
+  /// Full address line for courier manifests.
+  String get addressLine => [
+        address,
+        if (building.isNotEmpty) 'مبنى $building',
+        if (floor.isNotEmpty) 'دور $floor',
+        if (home.isNotEmpty) 'شقة $home',
+      ].where((e) => e.trim().isNotEmpty).join(' · ');
+
+  /// Best-effort E.164 for KSA phones.
+  String get phoneE164 {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return phone.trim();
+    if (digits.startsWith('966')) return '+$digits';
+    if (digits.startsWith('0') && digits.length >= 10) return '+966${digits.substring(1)}';
+    if (digits.length == 9) return '+966$digits';
+    return phone.startsWith('+') ? phone.trim() : '+$digits';
+  }
+
+  String get recipientName =>
+      customerName.trim().isNotEmpty ? customerName.trim() : userName.trim();
 
   bool get hasCoordinates =>
       lat != null && lng != null && lat!.abs() <= 90 && lng!.abs() <= 180 && (lat != 0 || lng != 0);
@@ -185,6 +250,8 @@ class OrderModel {
       'apple_pay' || 'applepay' => 'آبل باي',
       'stc_pay' || 'stcpay' => 'STC Pay',
       'moyasar' => 'بطاقة (ميسر)',
+      'tabby' => 'تابي (أقساط)',
+      'tamara' => 'تمارا',
       'tap' => 'بطاقة (Tap)',
       '' => 'غير محدد',
       _ => key,

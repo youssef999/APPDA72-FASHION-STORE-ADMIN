@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -55,7 +56,8 @@ class SeasonalPage extends StatelessWidget {
                       borderRadius: BorderRadius.circular(AppRadius.lg),
                       onTap: controller.isSaving ? null : () => controller.activate(opt.key),
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
+                        duration: AppMotion.micro,
+                        curve: AppMotion.curve,
                         width: 200,
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(

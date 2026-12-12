@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../core/routes/app_nav.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
@@ -41,7 +42,7 @@ class NeedsAttentionStrip extends StatelessWidget {
                     icon: AppIcons.pending,
                     label: loading ? '…' : '$waiting طلب بانتظار المراجعة',
                     tint: c.warning,
-                    onTap: () => Get.offAllNamed(AppRoutes.orders),
+                    onTap: () => AppNav.go(AppRoutes.orders),
                   ),
                   _AttentionChip(
                     icon: AppIcons.stock,
@@ -49,7 +50,7 @@ class NeedsAttentionStrip extends StatelessWidget {
                         ? '…'
                         : '$lowStock منتج بمخزون ≤ ${DashboardRepository.lowStockLimit}',
                     tint: c.error,
-                    onTap: () => Get.offAllNamed(AppRoutes.products),
+                    onTap: () => AppNav.go(AppRoutes.products),
                   ),
                 ],
               ),

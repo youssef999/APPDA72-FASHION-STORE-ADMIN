@@ -7,7 +7,7 @@
 //   targetEmail == <email>               -> users with that email (older orders have no uid)
 // Each user gets the Arabic or English text according to `Users/{uid}.lang`.
 
-const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { logger } = require('firebase-functions');
@@ -20,6 +20,49 @@ const db = getFirestore();
 
 const TAP_API = 'https://api.tap.company/v2';
 const MOYASAR_API = 'https://api.moyasar.com/v1';
+const TABBY_API_SA = 'https://api.tabby.sa';
+const TAMARA_API_SANDBOX = 'https://api-sandbox.tamara.co';
+const TAMARA_API_LIVE = 'https://api.tamara.co';
+
+/** Local hosts intercepted by the Flutter BNPL WebView (do not need to resolve). */
+const BNPL_MERCHANT_URLS = {
+  success: 'https://appda72.local/payments/success',
+  failure: 'https://appda72.local/payments/failure',
+  cancel: 'https://appda72.local/payments/cancel',
+};
+
+function pickTabbySecret(secrets, sandbox) {
+  return `${sandbox ? secrets.tabbySecretKeyTest || '' : secrets.tabbySecretKeyLive || ''}`.trim();
+}
+
+function pickTamaraToken(secrets, sandbox) {
+  return `${sandbox ? secrets.tamaraApiTokenTest || '' : secrets.tamaraApiTokenLive || ''}`.trim();
+}
+
+function moneyAmount(value, currency = 'SAR') {
+  const amount = Number(value || 0);
+  return {
+    amount: Number.isFinite(amount) ? amount.toFixed(2) : '0.00',
+    currency: `${currency || 'SAR'}`.toUpperCase(),
+  };
+}
+
+/** Sandbox-only demo when merchant keys are not yet pasted (local HPP stub). */
+function bnplDemoCheckout({ gateway, orderRef, amount }) {
+  const id = `demo_${gateway}_${Date.now()}`;
+  return {
+    status: 'created',
+    paymentId: id,
+    orderId: id,
+    checkoutId: id,
+    checkoutUrl: `${BNPL_MERCHANT_URLS.success}?demo=${encodeURIComponent(gateway)}&orderRef=${encodeURIComponent(orderRef)}&amount=${encodeURIComponent(String(amount))}`,
+    demo: true,
+  };
+}
+
+function isBnplDemoId(id) {
+  return `${id || ''}`.startsWith('demo_');
+}
 
 async function loadPaymentConfig() {
   const snap = await db.collection('store_settings').doc('payment_config').get();
@@ -588,10 +631,21 @@ exports.verifyMoyasarPayment = onCall({ region: REGION }, async (request) => {
   const secrets = await loadPaymentSecrets();
   const secret = pickMoyasarSecret(secrets, sandbox);
   if (!secret) {
+    logger.warn('verifyMoyasarPayment secret missing', {
+      sandbox,
+      field: sandbox ? 'moyasarSecretKeyTest' : 'moyasarSecretKeyLive',
+      paymentId,
+    });
     throw new HttpsError('failed-precondition', 'moyasar_secret_missing');
   }
   if (secret.startsWith('pk_')) {
     throw new HttpsError('failed-precondition', 'moyasar_secret_is_publishable');
+  }
+  if (sandbox && !secret.startsWith('sk_test_')) {
+    throw new HttpsError('failed-precondition', 'moyasar_secret_prefix_mismatch');
+  }
+  if (!sandbox && !secret.startsWith('sk_live_')) {
+    throw new HttpsError('failed-precondition', 'moyasar_secret_prefix_mismatch');
   }
 
   const auth = Buffer.from(`${secret}:`).toString('base64');
@@ -654,6 +708,526 @@ exports.verifyMoyasarPayment = onCall({ region: REGION }, async (request) => {
 });
 
 /**
+ * Creates a Tabby checkout session with the merchant secret (never in the app).
+ * Returns checkoutUrl for in-app WebView + Tabby payment id for verify.
+ */
+exports.createTabbyCheckoutSession = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'login_required');
+  }
+  const data = request.data || {};
+  const paymentDocId = `${data.paymentDocId || ''}`.trim();
+  const orderRef = `${data.orderRef || ''}`.trim();
+  const amount = Number(data.amount || 0);
+  const currency = `${data.currency || 'SAR'}`.toUpperCase();
+  const lang = `${data.lang || 'en'}`.toLowerCase() === 'ar' ? 'ar' : 'en';
+  const buyer = data.buyer || {};
+  const shippingAddress = data.shippingAddress || {};
+  const items = Array.isArray(data.items) ? data.items : [];
+
+  if (!orderRef || !(amount > 0)) {
+    throw new HttpsError('invalid-argument', 'order_ref_and_amount_required');
+  }
+
+  const config = await loadPaymentConfig();
+  if (!config.isTabbyEnabled) {
+    throw new HttpsError('failed-precondition', 'tabby_disabled');
+  }
+  // KSA default store code when merchant hasn't set a custom one yet.
+  const merchantCode = `${config.tabbyMerchantCode || 'SA'}`.trim() || 'SA';
+
+  const sandbox = config.isSandboxMode !== false;
+  let secrets = {};
+  try {
+    secrets = await loadPaymentSecrets();
+  } catch (_) {
+    secrets = {};
+  }
+  const secret = pickTabbySecret(secrets, sandbox);
+  if (!secret) {
+    if (!sandbox) {
+      throw new HttpsError('failed-precondition', 'tabby_secret_missing');
+    }
+    const demo = bnplDemoCheckout({ gateway: 'tabby', orderRef, amount });
+    if (paymentDocId) {
+      await db.collection('payments').doc(paymentDocId).set(
+        {
+          gateway: 'tabby',
+          tabbyPaymentId: demo.paymentId,
+          tabbySessionStatus: 'demo',
+          demo: true,
+          orderRef,
+          userUid: request.auth.uid,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    }
+    logger.info('createTabbyCheckoutSession demo sandbox', { uid: request.auth.uid, orderRef });
+    return demo;
+  }
+
+  const registeredSince = new Date().toISOString();
+  const payload = {
+    payment: {
+      amount: amount.toFixed(2),
+      currency,
+      buyer: {
+        email: `${buyer.email || 'customer@example.com'}`.trim(),
+        phone: `${buyer.phone || '500000001'}`.trim(),
+        name: `${buyer.name || 'Customer'}`.trim(),
+      },
+      buyer_history: {
+        registered_since: registeredSince,
+        loyalty_level: 0,
+        wishlist_count: 0,
+        is_social_networks_connected: false,
+        is_phone_number_verified: true,
+        is_email_verified: true,
+      },
+      shipping_address: {
+        city: `${shippingAddress.city || 'Riyadh'}`,
+        address: `${shippingAddress.address || 'KSA'}`,
+        zip: `${shippingAddress.zip || '00000'}`,
+      },
+      order: {
+        reference_id: orderRef,
+        items: items.map((it, idx) => ({
+          title: `${it.title || 'Item'}`,
+          description: `${it.description || it.title || 'Item'}`,
+          quantity: Number(it.quantity || 1),
+          unit_price: Number(it.unitPrice || 0).toFixed(2),
+          reference_id: `${it.referenceId || idx}`,
+          category: `${it.category || 'fashion'}`,
+        })),
+      },
+      meta: {
+        orderRef,
+        paymentDocId,
+        uid: request.auth.uid,
+      },
+    },
+    lang,
+    merchant_code: merchantCode,
+    merchant_urls: {
+      success: BNPL_MERCHANT_URLS.success,
+      failure: BNPL_MERCHANT_URLS.failure,
+      cancel: BNPL_MERCHANT_URLS.cancel,
+    },
+  };
+
+  const res = await fetch(`${TABBY_API_SA}/api/v2/checkout`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    logger.warn('createTabbyCheckoutSession failed', {
+      status: res.status,
+      body,
+      orderRef,
+    });
+    throw new HttpsError('failed-precondition', body?.error || body?.message || 'tabby_session_failed');
+  }
+
+  const status = `${body.status || ''}`.toLowerCase();
+  const paymentId = `${body.payment?.id || ''}`.trim();
+  const installments =
+    body.configuration?.available_products?.installments ||
+    body.available_products?.installments ||
+    body.configuration?.products?.installments ||
+    null;
+  let checkoutUrl = '';
+  if (Array.isArray(installments) && installments.length > 0) {
+    checkoutUrl = `${installments[0].web_url || installments[0].webUrl || ''}`.trim();
+  } else if (installments && typeof installments === 'object') {
+    checkoutUrl = `${installments.web_url || installments.webUrl || ''}`.trim();
+  }
+
+  if (paymentDocId) {
+    await db.collection('payments').doc(paymentDocId).set(
+      {
+        gateway: 'tabby',
+        tabbyPaymentId: paymentId || null,
+        tabbySessionStatus: status,
+        orderRef,
+        userUid: request.auth.uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+  }
+
+  logger.info('createTabbyCheckoutSession', {
+    uid: request.auth.uid,
+    orderRef,
+    status,
+    paymentId,
+    hasUrl: Boolean(checkoutUrl),
+  });
+
+  return {
+    status,
+    paymentId,
+    checkoutUrl,
+    sessionId: `${body.id || ''}`,
+  };
+});
+
+/** Confirms Tabby payment status with secret key. */
+exports.verifyTabbyPayment = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'login_required');
+  }
+  const paymentId = `${request.data?.paymentId || ''}`.trim();
+  const paymentDocId = `${request.data?.paymentDocId || ''}`.trim();
+  const orderRef = `${request.data?.orderRef || ''}`.trim();
+  const expectedAmount = Number(request.data?.expectedAmount || 0);
+  if (!paymentId) {
+    throw new HttpsError('invalid-argument', 'payment_id_required');
+  }
+
+  const config = await loadPaymentConfig();
+  if (!config.isTabbyEnabled) {
+    throw new HttpsError('failed-precondition', 'tabby_disabled');
+  }
+  const sandbox = config.isSandboxMode !== false;
+  if (sandbox && isBnplDemoId(paymentId)) {
+    const patch = {
+      gateway: 'tabby',
+      tabbyPaymentId: paymentId,
+      tabbyStatus: 'closed',
+      demo: true,
+      amount: expectedAmount,
+      currency: `${config.currency || 'SAR'}`.toUpperCase(),
+      orderRef: orderRef || null,
+      verifiedAt: FieldValue.serverTimestamp(),
+      status: 'paid',
+      userUid: request.auth.uid,
+    };
+    if (paymentDocId) {
+      await db.collection('payments').doc(paymentDocId).set(patch, { merge: true });
+    }
+    return { ok: true, status: 'closed', paymentId, amount: expectedAmount, currency: patch.currency, demo: true };
+  }
+  const secrets = await loadPaymentSecrets();
+  const secret = pickTabbySecret(secrets, sandbox);
+  if (!secret) {
+    throw new HttpsError('failed-precondition', 'tabby_secret_missing');
+  }
+
+  const res = await fetch(`${TABBY_API_SA}/api/v2/payments/${encodeURIComponent(paymentId)}`, {
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      Accept: 'application/json',
+    },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    logger.warn('verifyTabbyPayment fetch failed', { status: res.status, paymentId, body });
+    throw new HttpsError('failed-precondition', body?.error || body?.message || 'tabby_fetch_failed');
+  }
+
+  const status = `${body.status || ''}`.toLowerCase();
+  const amount = Number(body.amount || 0);
+  if (expectedAmount > 0 && Math.abs(amount - expectedAmount) > 0.05) {
+    throw new HttpsError('failed-precondition', 'amount_mismatch');
+  }
+
+  const paid = ['closed', 'authorized', 'captured', 'paid'].includes(status);
+  const patch = {
+    gateway: 'tabby',
+    tabbyPaymentId: paymentId,
+    tabbyStatus: status,
+    amount,
+    currency: `${body.currency || config.currency || 'SAR'}`.toUpperCase(),
+    orderRef: orderRef || null,
+    verifiedAt: FieldValue.serverTimestamp(),
+    status: paid ? 'paid' : status,
+    userUid: request.auth.uid,
+  };
+  if (paymentDocId) {
+    await db.collection('payments').doc(paymentDocId).set(patch, { merge: true });
+  }
+
+  logger.info('verifyTabbyPayment', { uid: request.auth.uid, paymentId, status, paid });
+  return { ok: paid, status, paymentId, amount, currency: patch.currency };
+});
+
+/**
+ * Creates a Tamara checkout session (API token stays in private_settings).
+ */
+exports.createTamaraCheckoutSession = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'login_required');
+  }
+  const data = request.data || {};
+  const paymentDocId = `${data.paymentDocId || ''}`.trim();
+  const orderRef = `${data.orderRef || ''}`.trim();
+  const amount = Number(data.amount || 0);
+  const shippingAmount = Number(data.shippingAmount || 0);
+  const currency = `${data.currency || 'SAR'}`.toUpperCase();
+  const countryCode = `${data.countryCode || 'SA'}`.toUpperCase();
+  const locale = `${data.locale || 'ar_SA'}`;
+  const consumer = data.consumer || {};
+  const shippingAddress = data.shippingAddress || {};
+  const items = Array.isArray(data.items) ? data.items : [];
+
+  if (!orderRef || !(amount > 0)) {
+    throw new HttpsError('invalid-argument', 'order_ref_and_amount_required');
+  }
+
+  const config = await loadPaymentConfig();
+  if (!config.isTamaraEnabled) {
+    throw new HttpsError('failed-precondition', 'tamara_disabled');
+  }
+  const sandbox = config.isSandboxMode !== false;
+  let secrets = {};
+  try {
+    secrets = await loadPaymentSecrets();
+  } catch (_) {
+    secrets = {};
+  }
+  const token = pickTamaraToken(secrets, sandbox);
+  if (!token) {
+    if (!sandbox) {
+      throw new HttpsError('failed-precondition', 'tamara_token_missing');
+    }
+    const demo = bnplDemoCheckout({ gateway: 'tamara', orderRef, amount });
+    if (paymentDocId) {
+      await db.collection('payments').doc(paymentDocId).set(
+        {
+          gateway: 'tamara',
+          tamaraOrderId: demo.orderId,
+          tamaraStatus: 'demo',
+          demo: true,
+          orderRef,
+          userUid: request.auth.uid,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    }
+    logger.info('createTamaraCheckoutSession demo sandbox', { uid: request.auth.uid, orderRef });
+    return demo;
+  }
+
+  const base = sandbox ? TAMARA_API_SANDBOX : TAMARA_API_LIVE;
+  const payload = {
+    total_amount: moneyAmount(amount, currency),
+    shipping_amount: moneyAmount(shippingAmount, currency),
+    tax_amount: moneyAmount(0, currency),
+    order_reference_id: orderRef,
+    order_number: orderRef,
+    items: items.map((it, idx) => {
+      const unit = Number(it.unitPrice || 0);
+      const qty = Number(it.quantity || 1);
+      return {
+        name: `${it.name || 'Item'}`,
+        type: `${it.type || 'physical'}`,
+        reference_id: `${it.referenceId || idx}`,
+        sku: `${it.sku || it.referenceId || idx}`,
+        quantity: qty,
+        unit_price: moneyAmount(unit, currency),
+        total_amount: moneyAmount(unit * qty, currency),
+        tax_amount: moneyAmount(0, currency),
+        discount_amount: moneyAmount(0, currency),
+      };
+    }),
+    consumer: {
+      first_name: `${consumer.firstName || 'Customer'}`,
+      last_name: `${consumer.lastName || 'Customer'}`,
+      phone_number: `${consumer.phoneNumber || ''}`,
+      email: `${consumer.email || 'customer@example.com'}`,
+    },
+    country_code: countryCode,
+    description: `Order ${orderRef}`,
+    merchant_url: {
+      success: BNPL_MERCHANT_URLS.success,
+      failure: BNPL_MERCHANT_URLS.failure,
+      cancel: BNPL_MERCHANT_URLS.cancel,
+      notification: `${config.webhookUrl || ''}`.trim() || BNPL_MERCHANT_URLS.success,
+    },
+    shipping_address: {
+      first_name: `${shippingAddress.firstName || consumer.firstName || 'Customer'}`,
+      last_name: `${shippingAddress.lastName || consumer.lastName || 'Customer'}`,
+      line1: `${shippingAddress.line1 || 'KSA'}`,
+      city: `${shippingAddress.city || 'Riyadh'}`,
+      country_code: `${shippingAddress.countryCode || countryCode}`,
+      phone_number: `${shippingAddress.phoneNumber || consumer.phoneNumber || ''}`,
+    },
+    platform: 'mobile',
+    is_mobile: true,
+    locale,
+    risk_assessment: {
+      has_delivered_order: false,
+      is_premium_customer: false,
+      is_existing_customer: false,
+    },
+  };
+
+  const res = await fetch(`${base}/checkout`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    logger.warn('createTamaraCheckoutSession failed', { status: res.status, body, orderRef });
+    throw new HttpsError(
+      'failed-precondition',
+      body?.message || body?.errors?.[0]?.error_code || 'tamara_session_failed',
+    );
+  }
+
+  const orderId = `${body.order_id || ''}`.trim();
+  const checkoutUrl = `${body.checkout_url || ''}`.trim();
+  if (paymentDocId) {
+    await db.collection('payments').doc(paymentDocId).set(
+      {
+        gateway: 'tamara',
+        tamaraOrderId: orderId || null,
+        tamaraCheckoutId: `${body.checkout_id || ''}` || null,
+        tamaraStatus: `${body.status || ''}`,
+        orderRef,
+        userUid: request.auth.uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+  }
+
+  logger.info('createTamaraCheckoutSession', {
+    uid: request.auth.uid,
+    orderRef,
+    orderId,
+    hasUrl: Boolean(checkoutUrl),
+  });
+
+  return {
+    orderId,
+    checkoutId: `${body.checkout_id || ''}`,
+    checkoutUrl,
+    status: `${body.status || ''}`,
+  };
+});
+
+/** Confirms Tamara order; authorises when still in approved state. */
+exports.verifyTamaraPayment = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'login_required');
+  }
+  const orderId = `${request.data?.orderId || ''}`.trim();
+  const paymentDocId = `${request.data?.paymentDocId || ''}`.trim();
+  const orderRef = `${request.data?.orderRef || ''}`.trim();
+  const expectedAmount = Number(request.data?.expectedAmount || 0);
+  if (!orderId) {
+    throw new HttpsError('invalid-argument', 'order_id_required');
+  }
+
+  const config = await loadPaymentConfig();
+  if (!config.isTamaraEnabled) {
+    throw new HttpsError('failed-precondition', 'tamara_disabled');
+  }
+  const sandbox = config.isSandboxMode !== false;
+  if (sandbox && isBnplDemoId(orderId)) {
+    const patch = {
+      gateway: 'tamara',
+      tamaraOrderId: orderId,
+      tamaraStatus: 'authorised',
+      demo: true,
+      amount: expectedAmount,
+      currency: `${config.currency || 'SAR'}`.toUpperCase(),
+      orderRef: orderRef || null,
+      verifiedAt: FieldValue.serverTimestamp(),
+      status: 'paid',
+      userUid: request.auth.uid,
+    };
+    if (paymentDocId) {
+      await db.collection('payments').doc(paymentDocId).set(patch, { merge: true });
+    }
+    return { ok: true, status: 'authorised', orderId, amount: expectedAmount, currency: patch.currency, demo: true };
+  }
+  const secrets = await loadPaymentSecrets();
+  const token = pickTamaraToken(secrets, sandbox);
+  if (!token) {
+    throw new HttpsError('failed-precondition', 'tamara_token_missing');
+  }
+  const base = sandbox ? TAMARA_API_SANDBOX : TAMARA_API_LIVE;
+
+  async function getOrder() {
+    const res = await fetch(`${base}/orders/${encodeURIComponent(orderId)}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new HttpsError('failed-precondition', body?.message || 'tamara_fetch_failed');
+    }
+    return body;
+  }
+
+  let body = await getOrder();
+  let status = `${body.status || ''}`.toLowerCase();
+
+  if (status === 'approved') {
+    const authRes = await fetch(`${base}/orders/${encodeURIComponent(orderId)}/authorise`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    const authBody = await authRes.json().catch(() => ({}));
+    if (!authRes.ok) {
+      logger.warn('verifyTamaraPayment authorise failed', { orderId, authBody });
+      throw new HttpsError('failed-precondition', authBody?.message || 'tamara_authorise_failed');
+    }
+    body = authBody.order || (await getOrder());
+    status = `${body.status || authBody.status || ''}`.toLowerCase();
+  }
+
+  const amount = Number(body.total_amount?.amount || body.total_amount || 0);
+  if (expectedAmount > 0 && Math.abs(amount - expectedAmount) > 0.05) {
+    throw new HttpsError('failed-precondition', 'amount_mismatch');
+  }
+
+  const paid = ['authorised', 'authorized', 'fully_captured', 'partially_captured', 'paid'].includes(
+    status,
+  );
+  const patch = {
+    gateway: 'tamara',
+    tamaraOrderId: orderId,
+    tamaraStatus: status,
+    amount,
+    currency: `${body.total_amount?.currency || config.currency || 'SAR'}`.toUpperCase(),
+    orderRef: orderRef || null,
+    verifiedAt: FieldValue.serverTimestamp(),
+    status: paid ? 'paid' : status,
+    userUid: request.auth.uid,
+  };
+  if (paymentDocId) {
+    await db.collection('payments').doc(paymentDocId).set(patch, { merge: true });
+  }
+
+  logger.info('verifyTamaraPayment', { uid: request.auth.uid, orderId, status, paid });
+  return { ok: paid, status, orderId, amount, currency: patch.currency };
+});
+
+/**
  * Server-side VIP progress after a shop order is created.
  * Clients cannot write isVip / orderCount / vipSince (Firestore rules).
  */
@@ -706,12 +1280,165 @@ exports.onOrderCreatedBumpVip = onDocumentCreated(
 );
 
 /**
+ * Server-side atomic stock deduction when an order is created.
+ * Idempotent via `stockDeducted: true` on the order document.
+ */
+exports.onOrderCreatedDeductStock = onDocumentCreated(
+  { document: 'orders/{orderId}', region: REGION },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    const orderData = snap.data() || {};
+    if (orderData.stockDeducted === true) return;
+    const items = Array.isArray(orderData.order) ? orderData.order : [];
+    if (items.length === 0) return;
+
+    await db.runTransaction(async (tx) => {
+      const freshOrder = await tx.get(snap.ref);
+      if (freshOrder.data()?.stockDeducted === true) return;
+
+      // Phase 1: execute all reads before any writes inside the transaction.
+      const productSnapsById = new Map();
+      for (const item of items) {
+        const productId = `${item?.productid || ''}`.trim();
+        const qty = Number(item?.quant || 0);
+        if (!productId || !Number.isFinite(qty) || qty <= 0) continue;
+        if (productSnapsById.has(productId)) continue;
+        const productQuery = await tx.get(
+          db.collection('products').where('productid', '==', productId).limit(1),
+        );
+        if (!productQuery.empty) {
+          productSnapsById.set(productId, productQuery.docs[0]);
+        }
+      }
+
+      // Accumulate deductions per product so multiple lines for one product merge cleanly.
+      const stateById = new Map();
+      for (const [productId, docSnap] of productSnapsById.entries()) {
+        const data = docSnap.data() || {};
+        const sizes = Array.isArray(data.sizes)
+          ? data.sizes.map((s) => `${s}`).filter((s) => s.length > 0)
+          : [];
+        const stockMap = {};
+        if (data.stock && typeof data.stock === 'object') {
+          for (const [k, v] of Object.entries(data.stock)) {
+            if (k) stockMap[k] = Number(v || 0) || 0;
+          }
+        }
+        stateById.set(productId, {
+          ref: docSnap.ref,
+          quant: Number(data.quant || 0) || 0,
+          sizes,
+          stockMap,
+          soldIncrement: 0,
+          deleteStockMap: false,
+        });
+      }
+
+      for (const item of items) {
+        const productId = `${item?.productid || ''}`.trim();
+        const qty = Number(item?.quant || 0);
+        const size = `${item?.size || ''}`.trim();
+        if (!productId || !Number.isFinite(qty) || qty <= 0) continue;
+        const st = stateById.get(productId);
+        if (!st) continue;
+
+        st.soldIncrement += qty;
+        const stockComplete =
+          st.sizes.length > 0 &&
+          size.length > 0 &&
+          st.sizes.every((s) => Object.prototype.hasOwnProperty.call(st.stockMap, s));
+
+        if (stockComplete) {
+          st.stockMap[size] = Math.max(0, (st.stockMap[size] || 0) - qty);
+          st.quant = Object.values(st.stockMap).reduce((sum, n) => sum + (Number(n) || 0), 0);
+        } else {
+          if (Object.keys(st.stockMap).length > 0 && st.sizes.length > 0) {
+            st.deleteStockMap = true;
+          }
+          st.quant = Math.max(0, st.quant - qty);
+        }
+      }
+
+      // Phase 2: apply all writes after all reads.
+      for (const st of stateById.values()) {
+        if (st.soldIncrement <= 0) continue;
+        const changes = {
+          soldCount: FieldValue.increment(st.soldIncrement),
+          quant: st.quant,
+        };
+        if (st.deleteStockMap) {
+          changes.stock = FieldValue.delete();
+        } else if (Object.keys(st.stockMap).length > 0) {
+          changes.stock = st.stockMap;
+        }
+        tx.update(st.ref, changes);
+      }
+
+      tx.update(snap.ref, {
+        stockDeducted: true,
+        stockDeductedAt: FieldValue.serverTimestamp(),
+      });
+    });
+
+    logger.info('onOrderCreatedDeductStock', { orderId: event.params.orderId, itemCount: items.length });
+  },
+);
+
+/**
+ * Server-side product rating aggregation whenever a review is created, updated, or deleted.
+ */
+exports.onProductReviewWrite = onDocumentWritten(
+  { document: 'product_reviews/{id}', region: REGION },
+  async (event) => {
+    const afterData = event.data?.after?.exists ? event.data.after.data() : null;
+    const beforeData = event.data?.before?.exists ? event.data.before.data() : null;
+    const productId = `${afterData?.productId || beforeData?.productId || ''}`.trim();
+    if (!productId) return;
+
+    const productSnap = await db.collection('products').where('productid', '==', productId).limit(1).get();
+    if (productSnap.empty) return;
+
+    const reviewsSnap = await db
+      .collection('product_reviews')
+      .where('productId', '==', productId)
+      .get();
+
+    let sum = 0;
+    let count = 0;
+    for (const doc of reviewsSnap.docs) {
+      const rating = Number(doc.data()?.rating || 0);
+      if (Number.isFinite(rating) && rating >= 1 && rating <= 5) {
+        sum += rating;
+        count += 1;
+      }
+    }
+
+    const avg = count > 0 ? Math.round((sum / count) * 10) / 10 : 0;
+    await productSnap.docs[0].ref.update({
+      rate: avg,
+      ratingCount: count,
+    });
+
+    logger.info('onProductReviewWrite', { productId, ratingCount: count, rate: avg });
+  },
+);
+
+/**
  * One-shot: replace dummy category thumbnails with editorial fashion images.
  * Safe to call again — skips if store_settings/migrations.categoryImagesV1 is true.
  */
 exports.migrateCategoryImagesOnce = onCall({ region: REGION }, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'login_required');
+  }
+  const callerEmail = `${request.auth.token?.email || ''}`.trim().toLowerCase();
+  if (!callerEmail) {
+    throw new HttpsError('permission-denied', 'admin_required');
+  }
+  const adminDoc = await db.collection('admins').doc(callerEmail).get();
+  if (!adminDoc.exists) {
+    throw new HttpsError('permission-denied', 'admin_required');
   }
 
   const flagRef = db.collection('store_settings').doc('migrations');

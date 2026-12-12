@@ -34,6 +34,74 @@ class OrdersRepository {
     }
   }
 
+  /// Marks orders as exported after a shipping manifest download.
+  Future<void> markShippingExported(List<String> docIds) async {
+    if (docIds.isEmpty) return;
+    final batch = _db.batch();
+    for (final id in docIds) {
+      batch.set(
+        _orders.doc(id),
+        {
+          'shippingStatus': ShippingStatus.exported,
+          'shippingExportedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
+  }
+
+  /// COD phone-confirm then move waiting → approved.
+  Future<void> confirmCod(OrderModel order) async {
+    final batch = _db.batch();
+    batch.update(_orders.doc(order.docId), {
+      'codConfirmed': true,
+      'codConfirmedAt': FieldValue.serverTimestamp(),
+      'status': OrderStatus.approved,
+      'statusUpdatedAt': FieldValue.serverTimestamp(),
+    });
+    if (order.userUid.isNotEmpty || order.userEmail.isNotEmpty) {
+      _notifications.addToBatch(batch, _statusNotification(order, OrderStatus.approved));
+    }
+    await batch.commit();
+  }
+
+  /// Full return = refuse + stock restore + reason.
+  Future<void> markReturn(OrderModel order, String reason) async {
+    final batch = _db.batch();
+    batch.update(_orders.doc(order.docId), {
+      'status': OrderStatus.refused,
+      'returnReason': reason.trim(),
+      'returnedAt': FieldValue.serverTimestamp(),
+      'statusUpdatedAt': FieldValue.serverTimestamp(),
+    });
+    if (order.userUid.isNotEmpty || order.userEmail.isNotEmpty) {
+      _notifications.addToBatch(batch, _statusNotification(order, OrderStatus.refused));
+    }
+    await batch.commit();
+    await _restock(order);
+    await _releaseCoupon(order);
+  }
+
+  /// Manual courier + tracking after handing the file to any carrier.
+  Future<void> updateShippingTracking({
+    required String docId,
+    required String shippingCarrier,
+    required String trackingNumber,
+  }) async {
+    final carrier = shippingCarrier.trim();
+    final tracking = trackingNumber.trim();
+    final patch = <String, dynamic>{
+      'shippingCarrier': carrier,
+      'trackingNumber': tracking,
+      'shippingUpdatedAt': FieldValue.serverTimestamp(),
+    };
+    if (tracking.isNotEmpty) {
+      patch['shippingStatus'] = ShippingStatus.shipped;
+    }
+    await _orders.doc(docId).set(patch, SetOptions(merge: true));
+  }
+
   /// A refused order gives the customer their coupon back; a deleted coupon is simply skipped.
   Future<void> _releaseCoupon(OrderModel order) async {
     if (order.couponCode.isEmpty || order.userUid.isEmpty) return;

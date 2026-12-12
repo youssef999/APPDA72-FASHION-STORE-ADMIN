@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../core/routes/app_nav.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -39,6 +41,7 @@ const List<SidebarGroup> sidebarGroups = [
     SidebarItem('الرئيسية', AppIcons.dashboard, AppRoutes.dashboard),
     SidebarItem('التحليلات', AppIcons.analytics, AppRoutes.analytics),
     SidebarItem('الطلبات', AppIcons.orders, AppRoutes.orders),
+    SidebarItem('المخزون', AppIcons.inventory, AppRoutes.inventory),
   ]),
   SidebarGroup('الكتالوج', [
     SidebarItem('المنتجات', AppIcons.products, AppRoutes.products),
@@ -47,6 +50,7 @@ const List<SidebarGroup> sidebarGroups = [
     SidebarItem('ترتيب العرض', AppIcons.reorder, AppRoutes.productOrder),
   ]),
   SidebarGroup('التسويق', [
+    SidebarItem('واجهة المتجر', AppIcons.homepage, AppRoutes.homepage),
     SidebarItem('الكوبونات', AppIcons.coupon, AppRoutes.coupons),
     SidebarItem('الإطلاقات', AppIcons.drops, AppRoutes.drops),
     SidebarItem('الإشعارات', AppIcons.notifications, AppRoutes.notifications),
@@ -54,9 +58,8 @@ const List<SidebarGroup> sidebarGroups = [
   ]),
   SidebarGroup('الإعدادات', [
     SidebarItem('إعدادات المتجر', AppIcons.settings, AppRoutes.storeSettings),
-    SidebarItem('الهوية البصرية', AppIcons.branding, AppRoutes.branding),
     SidebarItem('المدفوعات', AppIcons.revenue, AppRoutes.payments),
-    SidebarItem('المستخدمون', AppIcons.users, AppRoutes.users),
+    SidebarItem('العملاء', AppIcons.users, AppRoutes.users),
     SidebarItem('الشكاوي', AppIcons.feedback, AppRoutes.feedback),
   ]),
 ];
@@ -71,8 +74,8 @@ class Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      duration: AppMotion.sidebar,
+      curve: AppMotion.curve,
       width: collapsed ? 84 : 248,
       color: c.sidebar,
       child: SafeArea(
@@ -168,7 +171,7 @@ class _SidebarTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadius.md),
           onTap: () {
             if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) Navigator.of(context).pop();
-            if (!selected) Get.offAllNamed(item.route);
+            if (!selected) AppNav.go(item.route);
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm + 4),

@@ -60,4 +60,13 @@ class AppIcons {
   static const IconData pin = Icons.location_on_outlined;
   static const IconData straighten = Icons.straighten_rounded;
   static const IconData timer = Icons.timer_outlined;
+  static const IconData homepage = Icons.view_carousel_outlined;
+  static const IconData inventory = Icons.inventory_outlined;
+  static const IconData preview = Icons.phone_iphone_rounded;
+  static const IconData print = Icons.print_outlined;
+  static const IconData whatsapp = Icons.chat_outlined;
+  static const IconData vip = Icons.workspace_premium_outlined;
+  static const IconData returnOrder = Icons.assignment_return_outlined;
+  static const IconData cod = Icons.payments_outlined;
+  static const IconData bulk = Icons.checklist_rounded;
 }

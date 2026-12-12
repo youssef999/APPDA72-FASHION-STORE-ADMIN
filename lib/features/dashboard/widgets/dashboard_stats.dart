@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../core/routes/app_nav.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_icons.dart';
@@ -28,14 +29,14 @@ class DashboardStats extends StatelessWidget {
               label: 'كل الطلبات',
               value: live('${orders.countFor(null)}'),
               icon: AppIcons.orders,
-              onTap: () => Get.offAllNamed(AppRoutes.orders),
+              onTap: () => AppNav.go(AppRoutes.orders),
             ),
             StatCard(
               label: 'طلبات بانتظار المراجعة',
               value: live('${orders.countFor(OrderStatus.waiting)}'),
               icon: AppIcons.pending,
               tint: c.warning,
-              onTap: () => Get.offAllNamed(AppRoutes.orders),
+              onTap: () => AppNav.go(AppRoutes.orders),
             ),
             StatCard(
               label: 'إيرادات الطلبات المُسلّمة',
@@ -47,21 +48,21 @@ class DashboardStats extends StatelessWidget {
               label: 'المنتجات',
               value: count(counts?.products),
               icon: AppIcons.products,
-              onTap: () => Get.offAllNamed(AppRoutes.products),
+              onTap: () => AppNav.go(AppRoutes.products),
             ),
             StatCard(
               label: 'مخزون منخفض (${DashboardRepository.lowStockLimit} أو أقل)',
               value: count(counts?.lowStock),
               icon: AppIcons.stock,
               tint: c.error,
-              onTap: () => Get.offAllNamed(AppRoutes.products),
+              onTap: () => AppNav.go(AppRoutes.products),
             ),
             StatCard(
               label: 'المستخدمون',
               value: count(counts?.users),
               icon: AppIcons.users,
               tint: c.info,
-              onTap: () => Get.offAllNamed(AppRoutes.users),
+              onTap: () => AppNav.go(AppRoutes.users),
             ),
           ];
           return GridView.builder(

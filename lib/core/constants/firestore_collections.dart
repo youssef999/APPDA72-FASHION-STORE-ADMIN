@@ -19,6 +19,8 @@ class FirestoreCollections {
   /// Docs under [config].
   static const String configCommerce = 'commerce';
   static const String configApp = 'app';
+  static const String configHomepage = 'homepage';
+  static const String configBranding = 'branding';
 
   /// Canonical delivery-fee document under [delivery] (`del` field = fee amount).
   static const String deliveryMainDoc = 'main';

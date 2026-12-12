@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+import 'app_motion.dart';
 import 'app_radius.dart';
 
 class AppTheme {
@@ -8,6 +9,17 @@ class AppTheme {
 
   static ThemeData get light => _build(AppColors.light, Brightness.light);
   static ThemeData get dark => _build(AppColors.dark, Brightness.dark);
+
+  static const PageTransitionsTheme _pageTransitions = PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: _FadePageTransitionsBuilder(),
+      TargetPlatform.iOS: _FadePageTransitionsBuilder(),
+      TargetPlatform.macOS: _FadePageTransitionsBuilder(),
+      TargetPlatform.windows: _FadePageTransitionsBuilder(),
+      TargetPlatform.linux: _FadePageTransitionsBuilder(),
+      TargetPlatform.fuchsia: _FadePageTransitionsBuilder(),
+    },
+  );
 
   static ThemeData _build(AppPalette c, Brightness brightness) {
     OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
@@ -21,6 +33,7 @@ class AppTheme {
       scaffoldBackgroundColor: c.background,
       canvasColor: c.background,
       dividerColor: c.divider,
+      pageTransitionsTheme: _pageTransitions,
       colorScheme: ColorScheme.fromSeed(
         seedColor: c.secondary,
         brightness: brightness,
@@ -69,5 +82,22 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.full)),
       ),
     );
+  }
+}
+
+/// Soft cross-fade instead of platform slides — feels lighter on Flutter Web.
+class _FadePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _FadePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final curved = CurvedAnimation(parent: animation, curve: AppMotion.curve);
+    return FadeTransition(opacity: curved, child: child);
   }
 }

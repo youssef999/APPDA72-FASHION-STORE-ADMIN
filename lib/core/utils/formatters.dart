@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
 class Formatters {
   Formatters._();
 
-  static const String currency = 'S.A';
+  static String get currency =>
+      Get.locale?.languageCode == 'en' ? 'SAR' : 'ر.س';
 
   static num toNum(dynamic value) {
     if (value is num) return value;

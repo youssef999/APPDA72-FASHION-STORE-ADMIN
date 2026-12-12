@@ -14,4 +14,18 @@ class UsersRepository {
         users.sort((a, b) => activity(b).compareTo(activity(a)));
         return users;
       });
+
+  Future<void> saveCrmFields({
+    required String uid,
+    required String adminNotes,
+    required List<String> tags,
+    required String phone,
+  }) {
+    return _users.doc(uid).set({
+      'adminNotes': adminNotes.trim(),
+      'adminTags': tags,
+      if (phone.trim().isNotEmpty) 'phone': phone.trim(),
+      'crmUpdatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
 }

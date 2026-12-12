@@ -26,12 +26,20 @@ class ProductCard extends StatelessWidget {
         : product.quant <= ProductsController.lowStockLimit
             ? c.warning
             : c.success;
-    return Container(
+    final selected = controller.selectedIds.contains(product.docId);
+    return InkWell(
+      onLongPress: () {
+        if (!controller.selectionMode) controller.toggleSelectionMode();
+        controller.toggleSelect(product.docId);
+      },
+      onTap: controller.selectionMode ? () => controller.toggleSelect(product.docId) : null,
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: Container(
       padding: const EdgeInsets.all(AppSpacing.sm + 4),
       decoration: BoxDecoration(
         color: c.card,
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: c.border),
+        border: Border.all(color: selected ? c.primary : c.border, width: selected ? 2 : 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -48,6 +56,15 @@ class ProductCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (controller.selectionMode)
+                  PositionedDirectional(
+                    top: AppSpacing.sm,
+                    end: AppSpacing.sm,
+                    child: Icon(
+                      selected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                      color: selected ? c.primary : c.textSecondary,
+                    ),
+                  ),
                 if (product.onSale)
                   PositionedDirectional(
                     top: AppSpacing.sm,
@@ -120,6 +137,7 @@ class ProductCard extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }
