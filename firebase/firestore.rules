@@ -30,6 +30,16 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
 
+    function websiteLeadLinkOk(data) {
+      return (!('visitorId' in data) || (
+          data.visitorId is string
+          && data.visitorId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+        ))
+        && (!('visitCount' in data) || (data.visitCount is int && data.visitCount >= 1 && data.visitCount <= 100000))
+        && (!('visitorFirstSeen' in data) || (data.visitorFirstSeen is string && data.visitorFirstSeen.size() <= 40))
+        && (!('visitorLastSeen' in data) || (data.visitorLastSeen is string && data.visitorLastSeen.size() <= 40));
+    }
+
     // VIP / order tallies are owned by Cloud Functions (Admin SDK), not the shop client.
     function touchesVipFields() {
       return request.resource.data.diff(resource.data)
@@ -243,6 +253,213 @@ service cloud.firestore {
     // ---- Cart snapshots (doc id = uid) ----
     match /cartSnapshots/{uid} {
       allow read, write: if isAdmin() || isOwnerUid(uid);
+    }
+
+    // Public PDF gate on the marketing site. Create only, no public reads.
+    match /pdf_leads_from_website/{id} {
+      function pdfLead() {
+        return request.resource.data;
+      }
+
+      allow read: if isAdmin();
+      allow create: if pdfLead().keys().hasOnly([
+          'email',
+          'phone',
+          'subject',
+          'instagram',
+          'locale',
+          'source',
+          'createdAt',
+          'visitorId',
+          'visitCount',
+          'visitorFirstSeen',
+          'visitorLastSeen'
+        ])
+        && pdfLead().email is string
+        && pdfLead().email.size() <= 120
+        && pdfLead().email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && pdfLead().phone is string
+        && pdfLead().phone.size() <= 24
+        && (pdfLead().phone.size() == 0 || pdfLead().phone.matches('^[0-9+()\\-\\s]{8,24}$'))
+        && pdfLead().subject is string
+        && pdfLead().subject.size() >= 2
+        && pdfLead().subject.size() <= 120
+        && pdfLead().instagram is string
+        && pdfLead().instagram.size() >= 2
+        && pdfLead().instagram.size() <= 160
+        && pdfLead().locale in ['ar', 'en']
+        && pdfLead().source == 'website-pdf'
+        && pdfLead().createdAt == request.time
+        && websiteLeadLinkOk(pdfLead());
+      allow update, delete: if false;
+    }
+
+    // Public website lead form. Create only, fixed fields, no public reads.
+    match /brands_from_website/{id} {
+      function lead() {
+        return request.resource.data;
+      }
+
+      function leadKeysOk() {
+        return lead().keys().hasOnly([
+          'brandName',
+          'email',
+          'instagram',
+          'phone',
+          'extra',
+          'logoUrl',
+          'logoPath',
+          'locale',
+          'source',
+          'createdAt',
+          'visitorId',
+          'visitCount',
+          'visitorFirstSeen',
+          'visitorLastSeen'
+        ]);
+      }
+
+      function leadLogoOk() {
+        return (!('logoUrl' in lead()) && !('logoPath' in lead()))
+          || (
+            lead().logoUrl is string
+            && lead().logoUrl.size() > 20
+            && lead().logoUrl.size() < 2000
+            && lead().logoUrl.matches('^https://firebasestorage\\.googleapis\\.com/.*website-brands.*')
+            && lead().logoPath is string
+            && lead().logoPath.matches('^website-brands/[A-Za-z0-9._-]+$')
+            && lead().logoPath.size() < 180
+          );
+      }
+
+      allow read: if isAdmin();
+      allow create: if leadKeysOk()
+        && lead().brandName is string
+        && lead().brandName.size() >= 2
+        && lead().brandName.size() <= 80
+        && lead().email is string
+        && lead().email.size() <= 120
+        && lead().email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && lead().instagram is string
+        && lead().instagram.size() >= 2
+        && lead().instagram.size() <= 160
+        && lead().phone is string
+        && lead().phone.size() <= 24
+        && (lead().phone.size() == 0 || lead().phone.matches('^[0-9+()\\-\\s]{8,24}$'))
+        && lead().extra is string
+        && lead().extra.size() <= 1000
+        && lead().locale in ['ar', 'en']
+        && lead().source == 'website'
+        && lead().createdAt == request.time
+        && leadLogoOk()
+        && websiteLeadLinkOk(lead());
+      allow update, delete: if false;
+    }
+
+    // Anonymous website visitors. Create/update only, admin reads.
+    match /website_visitors/{visitorId} {
+      function visitor() {
+        return request.resource.data;
+      }
+
+      function visitorIdOk() {
+        return visitorId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+          && visitor().visitorId == visitorId;
+      }
+
+      function visitorTextOk() {
+        return visitor().lastPath is string
+          && visitor().lastPath.size() <= 120
+          && visitor().lastLocale in ['ar', 'en']
+          && visitor().userAgent is string
+          && visitor().userAgent.size() <= 240
+          && visitor().language is string
+          && visitor().language.size() <= 16
+          && visitor().timezone is string
+          && visitor().timezone.size() <= 64
+          && visitor().screen is string
+          && visitor().screen.size() <= 24;
+      }
+
+      function visitorLeadIdsOk() {
+        return visitor().previewLeadIds is list
+          && visitor().previewLeadIds.size() <= 20
+          && visitor().pdfLeadIds is list
+          && visitor().pdfLeadIds.size() <= 20;
+      }
+
+      allow read: if isAdmin();
+      allow create: if visitorIdOk()
+        && visitor().keys().hasOnly([
+          'visitorId',
+          'visitCount',
+          'firstSeen',
+          'lastSeen',
+          'firstPath',
+          'lastPath',
+          'firstLocale',
+          'lastLocale',
+          'userAgent',
+          'language',
+          'timezone',
+          'screen',
+          'source',
+          'identified',
+          'previewLeadIds',
+          'pdfLeadIds'
+        ])
+        && visitor().visitCount == 1
+        && visitor().firstSeen == request.time
+        && visitor().lastSeen == request.time
+        && visitor().firstPath is string
+        && visitor().firstPath.size() <= 120
+        && visitor().firstLocale in ['ar', 'en']
+        && visitor().source == 'website'
+        && visitor().identified == false
+        && visitorLeadIdsOk()
+        && visitorTextOk();
+      allow update: if visitorIdOk()
+        && visitor().visitorId == resource.data.visitorId
+        && visitor().firstSeen == resource.data.firstSeen
+        && visitor().firstPath == resource.data.firstPath
+        && visitor().firstLocale == resource.data.firstLocale
+        && visitor().source == 'website'
+        && visitor().lastSeen == request.time
+        && visitorTextOk()
+        && visitorLeadIdsOk()
+        && visitor().visitCount is int
+        && (
+          visitor().visitCount == resource.data.visitCount
+          || visitor().visitCount == resource.data.visitCount + 1
+        )
+        && visitor().identified is bool
+        && (resource.data.identified == false || visitor().identified == true)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'visitCount',
+          'lastSeen',
+          'lastPath',
+          'lastLocale',
+          'userAgent',
+          'language',
+          'timezone',
+          'screen',
+          'identified',
+          'email',
+          'phone',
+          'brandName',
+          'instagram',
+          'previewLeadIds',
+          'pdfLeadIds',
+          'lastLeadType',
+          'lastLeadAt'
+        ])
+        && (!('email' in visitor()) || (visitor().email is string && visitor().email.size() <= 120))
+        && (!('phone' in visitor()) || (visitor().phone is string && visitor().phone.size() <= 24))
+        && (!('brandName' in visitor()) || (visitor().brandName is string && visitor().brandName.size() <= 80))
+        && (!('instagram' in visitor()) || (visitor().instagram is string && visitor().instagram.size() <= 160))
+        && (!('lastLeadType' in visitor()) || visitor().lastLeadType in ['preview', 'pdf'])
+        && (!('lastLeadAt' in visitor()) || visitor().lastLeadAt == request.time);
+      allow delete: if false;
     }
 
     // Deny anything not listed above
